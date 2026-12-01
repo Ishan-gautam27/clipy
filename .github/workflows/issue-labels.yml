@@ -48,6 +48,7 @@ jobs:
           ensure "area: desktop"        "c2e0c6" "The desktop app in desktop/"
           ensure "area: packages"       "c2e0c6" "The TypeScript packages in packages/"
           ensure "area: plugins"        "c2e0c6" "The Claude Code plugins and skills in plugins/"
+          ensure "area: ci" "c2e0c6" "CI workflows and scripts"
           ensure "area: docs"           "c2e0c6" "READMEs, guides and examples"
 
       - name: Add the product label
@@ -72,3 +73,46 @@ jobs:
             [ "$name" = "$label" ] || gh issue edit "$NUMBER" --remove-label "$name"
           done
           gh issue edit "$NUMBER" --add-label "$label"
+          
+      
+      - name: Add the area label
+        if: github.event_name == 'issues'
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          # Skip forms that do not contain an Area field
+          if ! printf '%s\n' "$BODY" | grep -q '^### Area$'; then
+            echo "No Area field found; skipping."
+            exit 0
+          fi
+
+          # Read Area answer
+          area=$(printf '%s\n' "$BODY" | tr -d '\r' | awk '/^### Area$/ { getline; getline; print; exit }')
+
+          # Map Area to GitHub label
+          
+          case "$area" in
+            "Clipy desktop app")       area_label="area: desktop" ;;
+            packages/*)                area_label="area: packages" ;;
+            "clipy CLI with --local")  area_label="area: packages" ;;
+            plugins/*)                 area_label="area: plugins" ;;
+            "CI or scripts")           area_label="area: ci" ;;
+            "Docs")                    area_label="area: docs" ;;
+            *)
+              echo "Unknown Area: $area; skipping."
+              exit 0
+              ;;
+          esac
+
+
+          # Remove outdated Area labels
+          for old in $(gh issue view "$NUMBER" --json labels --jq '.labels[].name | select(startswith("area: ")) | @base64'); do
+            name=$(printf '%s' "$old" | base64 -d)
+            [ "$name" = "$area_label" ] || gh issue edit "$NUMBER" --remove-label "$name"
+          done
+
+          # Apply the selected Area label
+          if [ -n "$area_label" ]; then
+            gh issue edit "$NUMBER" --add-label "$area_label"
+          fi
